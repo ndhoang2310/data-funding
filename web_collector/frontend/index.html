@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Góp Video Của Bạn</title>
+    <style>
+        :root {
+            --primary: #ff4757;
+            --primary-hover: #ff6b81;
+            --bg-color: #1e272e;
+            --text-color: #d2dae2;
+            --panel-bg: #2f3640;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+        header {
+            text-align: center;
+            padding: 20px 10px;
+        }
+        h1 { margin: 0; color: #fff; font-size: 24px; }
+        p { color: #808e9b; margin-top: 5px; font-size: 14px; }
+        
+        .container {
+            width: 100%;
+            max-width: 500px;
+            background-color: var(--panel-bg);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .video-wrapper {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4/3;
+            background-color: #000;
+        }
+        
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .controls {
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            align-items: center;
+        }
+        .status {
+            font-size: 16px;
+            font-weight: bold;
+            height: 20px;
+            color: #ffdd59;
+        }
+        .btn {
+            border: none;
+            border-radius: 50px;
+            padding: 12px 30px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            width: 80%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .btn-record {
+            background-color: var(--primary);
+            color: white;
+        }
+        .btn-record:hover:not(:disabled) { background-color: var(--primary-hover); }
+        .btn-record.recording {
+            animation: pulse 1.5s infinite;
+        }
+        .btn-upload {
+            background-color: #0be881;
+            color: #1e272e;
+        }
+        .btn-upload:hover:not(:disabled) { background-color: #05c46b; }
+        .btn-retake {
+            background-color: #485460;
+            color: white;
+        }
+        .btn-retake:hover:not(:disabled) { background-color: #808e9b; }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(255, 71, 87, 0.7); }
+            70% { box-shadow: 0 0 0 15px rgba(255, 71, 87, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 71, 87, 0); }
+        }
+        /* Loading Spinner */
+        .spinner {
+            display: none;
+            width: 20px; height: 20px;
+            border: 3px solid rgba(255,255,255,0.3);
+            border-radius: 50%;
+            border-top-color: white;
+            animation: spin 1s ease-in-out infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        /* Notification */
+        .notification {
+            position: fixed;
+            top: 20px; left: 50%; transform: translateX(-50%);
+            background: #0be881; color: #1e272e;
+            padding: 10px 20px; border-radius: 8px;
+            font-weight: bold;
+            opacity: 0; transition: opacity 0.3s;
+            pointer-events: none;
+            z-index: 1000;
+        }
+        .notification.show { opacity: 1; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Góp Video Của Bạn</h1>
+        <p>Quay một đoạn video ngắn để đóng góp dữ liệu</p>
+    </header>
+    <div class="container">
+        <div class="video-wrapper">
+            <!-- Video hiển thị luồng trực tiếp từ Camera -->
+            <video id="liveVideo" autoplay playsinline muted></video>
+            <!-- Video hiển thị bản xem lại sau khi quay -->
+            <video id="playbackVideo" controls style="display: none;"></video>
+        </div>
+        <div class="controls">
+            <div class="status" id="statusText">Nhấn Record để bắt đầu</div>
+            
+            <button class="btn btn-record" id="recordBtn">
+                <span id="recordText">🔴 Record</span>
+            </button>
+            
+            <button class="btn btn-retake" id="retakeBtn" style="display: none;">
+                🔄 Quay lại
+            </button>
+            <button class="btn btn-upload" id="uploadBtn" style="display: none;">
+                <div class="spinner" id="uploadSpinner"></div>
+                <span id="uploadText">⬆️ Gửi Video</span>
+            </button>
+        </div>
+    </div>
+    <div class="notification" id="notification">Đã gửi thành công! Cảm ơn bạn.</div>
+    <script>
+        const liveVideo = document.getElementById('liveVideo');
+        const playbackVideo = document.getElementById('playbackVideo');
+        const recordBtn = document.getElementById('recordBtn');
+        const retakeBtn = document.getElementById('retakeBtn');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const statusText = document.getElementById('statusText');
+        const recordText = document.getElementById('recordText');
+        const notification = document.getElementById('notification');
+        let mediaRecorder;
+        let recordedChunks = [];
+        let stream;
+        let isRecording = false;
+        let videoBlob = null;
+        // Xin quyền và bật Camera
+        async function setupCamera() {
+            try {
+                // Cấu hình Camera
+                const CAMERA_FPS = 15;
+                const CAMERA_WIDTH = 640;
+                const CAMERA_HEIGHT = 480;
+
+                const constraints = {
+                    video: {
+                        width: { ideal: CAMERA_WIDTH },
+                        height: { ideal: CAMERA_HEIGHT },
+                        frameRate: { ideal: CAMERA_FPS }
+                    },
+                    audio: false
+                };
+                
+                stream = await navigator.mediaDevices.getUserMedia(constraints);
+                liveVideo.srcObject = stream;
+            } catch (err) {
+                console.error("Lỗi truy cập camera:", err);
+                statusText.textContent = "Không thể mở Camera. Hãy cấp quyền truy cập!";
+                statusText.style.color = "#ff4757";
+                recordBtn.disabled = true;
+            }
+        }
+        setupCamera();
+        // Xử lý sự kiện bấm nút Record
+        recordBtn.addEventListener('click', () => {
+            if (!isRecording) {
+                // Bắt đầu quay
+                recordedChunks = [];
+                // Sử dụng mimeType ưu tiên
+                const options = { mimeType: 'video/webm;codecs=vp8' };
+                try {
+                    mediaRecorder = new MediaRecorder(stream, options);
+                } catch (e) {
+                    mediaRecorder = new MediaRecorder(stream); // Fallback
+                }
+                mediaRecorder.ondataavailable = event => {
+                    if (event.data.size > 0) {
+                        recordedChunks.push(event.data);
+                    }
+                };
+                mediaRecorder.onstop = () => {
+                    videoBlob = new Blob(recordedChunks, { type: 'video/webm' });
+                    const videoURL = URL.createObjectURL(videoBlob);
+                    
+                    // Chuyển sang chế độ xem lại
+                    liveVideo.style.display = 'none';
+                    playbackVideo.style.display = 'block';
+                    playbackVideo.src = videoURL;
+                    
+                    // Đổi nút
+                    recordBtn.style.display = 'none';
+                    retakeBtn.style.display = 'flex';
+                    uploadBtn.style.display = 'flex';
+                    statusText.textContent = "Bạn có thể xem lại và Gửi";
+                    statusText.style.color = "#0be881";
+                };
+                mediaRecorder.start();
+                isRecording = true;
+                recordBtn.classList.add('recording');
+                recordText.textContent = "⬛ Stop Recording";
+                statusText.textContent = "Đang quay...";
+                statusText.style.color = "#ff4757";
+            } else {
+                // Dừng quay
+                mediaRecorder.stop();
+                isRecording = false;
+                recordBtn.classList.remove('recording');
+            }
+        });
+        // Xử lý sự kiện Quay lại (Retake)
+        retakeBtn.addEventListener('click', () => {
+            playbackVideo.style.display = 'none';
+            liveVideo.style.display = 'block';
+            
+            recordBtn.style.display = 'flex';
+            retakeBtn.style.display = 'none';
+            uploadBtn.style.display = 'none';
+            
+            recordText.textContent = "🔴 Record";
+            statusText.textContent = "Nhấn Record để bắt đầu";
+            statusText.style.color = "#ffdd59";
+            videoBlob = null;
+        });
+        // Xử lý sự kiện Gửi (Upload)
+        uploadBtn.addEventListener('click', async () => {
+            if (!videoBlob) return;
+            // Đổi UI sang trạng thái loading
+            uploadBtn.disabled = true;
+            retakeBtn.disabled = true;
+            document.getElementById('uploadSpinner').style.display = 'block';
+            document.getElementById('uploadText').textContent = "Đang gửi...";
+            const formData = new FormData();
+            formData.append("video", videoBlob, "user_video.webm");
+            try {
+                // Gọi API backend (cùng tên miền)
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const result = await response.json();
+                if (result.status === "success") {
+                    showNotification();
+                    // Reset lại giao diện
+                    retakeBtn.click();
+                } else {
+                    alert("Lỗi khi gửi video: " + result.message);
+                }
+            } catch (error) {
+                alert("Lỗi kết nối đến máy chủ.");
+                console.error(error);
+            } finally {
+                uploadBtn.disabled = false;
+                retakeBtn.disabled = false;
+                document.getElementById('uploadSpinner').style.display = 'none';
+                document.getElementById('uploadText').textContent = "⬆️ Gửi Video";
+            }
+        });
+        function showNotification() {
+            notification.classList.add('show');
+            setTimeout(() => {
+                notification.classList.remove('show');
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
